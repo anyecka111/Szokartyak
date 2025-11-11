@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>C1 Német szókártyák – egyfájlos app</title>
+  <style>
+    :root{
+      --bg:#0f172a; --text:#e5e7eb; --muted:#94a3b8; --card:#111827; --accent:#38bdf8; --good:#22c55e; --bad:#f97316;
+      --radius:18px; --shadow:0 10px 30px rgba(0,0,0,.35);
+    }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:system-ui, Segoe UI, Roboto, Inter, sans-serif; background:
+      radial-gradient(1200px 800px at 90% -10%, rgba(56,189,248,.15), transparent 60%),
+      radial-gradient(1000px 700px at 10% -20%, rgba(34,197,94,.12), transparent 60%),
+      var(--bg); color:var(--text); min-height:100dvh; display:flex; align-items:center; justify-content:center}
+    .wrap{width:min(980px,96vw); padding:24px}
+    header{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px}
+    h1{font-size:clamp(22px,3vw,32px); margin:0}
+    .muted{color:var(--muted)}
+
+    .board{display:grid; grid-template-columns:1fr; gap:16px}
+    .top{display:flex; align-items:center; justify-content:space-between; gap:12px}
+    .stats{display:flex; gap:10px; flex-wrap:wrap}
+    .pill{background:#0b1222; border:1px solid rgba(255,255,255,.08); padding:6px 10px; border-radius:999px; font-weight:700}
+
+    .card-area{display:grid; place-items:center}
+    .card{width:min(720px,95vw); aspect-ratio:16/9; background:linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.02));
+      border:1px solid rgba(255,255,255,.08); border-radius:var(--radius); box-shadow:var(--shadow); position:relative; cursor:pointer;
+      transform-style:preserve-3d; transition:transform .5s ease}
+    .card.flip{transform:rotateY(180deg)}
+    .face{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; backface-visibility:hidden}
+    .front{font-size:clamp(22px,3.5vw,40px); font-weight:800; letter-spacing:.3px}
+    .back{transform:rotateY(180deg); font-size:clamp(16px,2.2vw,22px); line-height:1.5; color:#dbeafe}
+
+    .controls{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+    .btn{cursor:pointer; border:none; padding:14px 16px; border-radius:14px; font-weight:800; letter-spacing:.3px}
+    .btn.good{background:var(--good); color:#06240f}
+    .btn.bad{background:var(--bad); color:#1b0a03}
+    .btn.secondary{background:#1f2937; color:var(--text); border:1px solid rgba(255,255,255,.08)}
+
+    .row{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+    .progress{height:10px; width:100%; background:#0b1222; border:1px solid rgba(255,255,255,.08); border-radius:999px; overflow:hidden}
+    .bar{height:100%; width:0; background:linear-gradient(90deg, var(--good), var(--accent)); transition:width .3s ease}
+
+    .small{font-size:12px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>C1 Német szókártyák</h1>
+        <div class="muted">Kártyafordítás • "Tudom / Nem tudom" • ismert kártyák elrejtése</div>
+      </div>
+      <div class="row">
+        <button class="btn secondary" id="resetBtn" title="Haladás törlése">Haladás törlése</button>
+        <button class="btn secondary" id="shuffleBtn" title="Keverés">Keverés</button>
+      </div>
+    </header>
+
+    <div class="board">
+      <div class="top">
+        <div class="stats">
+          <span class="pill" id="leftCount">Hátralévő: 0</span>
+          <span class="pill" id="knownCount">Tudom: 0</span>
+          <span class="pill" id="totalCount">Összes: 0</span>
+        </div>
+        <div class="row small muted">Billentyűk: Space = fordítás • J = Tudom • F = Nem tudom</div>
+      </div>
+
+      <div class="progress" aria-hidden="true"><div class="bar" id="bar"></div></div>
+
+      <div class="card-area">
+        <div class="card" id="card" role="button" aria-label="Kártya – kattints a megfordításhoz">
+          <div class="face front" id="front">—</div>
+          <div class="face back" id="back">—</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn bad" id="dontKnowBtn">Nem tudom</button>
+        <button class="btn good" id="knowBtn">Tudom</button>
+      </div>
+
+      <div class="row small muted">
+        Az ismert kártyák nem kerülnek újra sorra ezen az eszközön (localStorage). A „Haladás törlése” visszaállít mindent.
+      </div>
+    </div>
+  </div>
+
+<script>
+// ===== Adatkészlet: C1 körüli szavak – német definíciókkal =====
+const CARDS = [
+  {w:'die Annahme', d:'Vermutung oder Ausgangspunkt, von dem man bei einer Argumentation ausgeht.'},
+  {w:'umstritten', d:'Nicht allgemein anerkannt; über dessen Bedeutung oder Richtigkeit gestritten wird.'},
+  {w:'eindeutig', d:'So klar und unmissverständlich, dass kein Zweifel bleiben kann.'},
+  {w:'beeinträchtigen', d:'Etwas in seiner Funktion oder Qualität mindern; negativ beeinflussen.'},
+  {w:'nachhaltig', d:'Auf lange Dauer wirkend; Ressourcen schonend und zukunftsorientiert.'},
+  {w:'vorherrschend', d:'Überwiegend; in einer bestimmten Situation dominierend.'},
+  {w:'vorhanden', d:'Real existierend und verfügbar.'},
+  {w:'sich auswirken', d:'Folgen oder Effekte auf etwas haben.'},
+  {w:'plausibel', d:'Einleuchtend und nachvollziehbar.'},
+  {w:'veranschaulichen', d:'Etwas durch Beispiele oder Bilder deutlich machen.'},
+  {w:'die Voraussetzung', d:'Bedingung, die erfüllt sein muss, damit etwas möglich ist.'},
+  {w:'gewährleisten', d:'Für etwas Sicherheit bieten; garantieren.'},
+  {w:'die Erkenntnis', d:'Neues, gesichertes Wissen; das Ergebnis eines Denkprozesses.'},
+  {w:'umfassend', d:'In allen wichtigen Teilen vollständig; weitreichend.'},
+  {w:'wesentlich', d:'In den wichtigsten Punkten entscheidend; relevant.'},
+  {w:'überwinden', d:'Ein Hindernis erfolgreich beseitigen oder hinter sich lassen.'},
+  {w:'die Bewältigung', d:'Erfolgreiches Meistern einer schwierigen Aufgabe oder Lage.'},
+  {w:'herkömmlich', d:'Traditionell; wie es bisher üblich war.'},
+  {w:'beanstanden', d:'Kritik an etwas äußern; etwas als fehlerhaft bemängeln.'},
+  {w:'maßgeblich', d:'In ausschlaggebender Weise bestimmend oder prägend.'},
+  {w:'die Auswirkung', d:'Konsequenz, Folge eines Ereignisses oder Handelns.'},
+  {w:'die Begründung', d:'Darlegung von Gründen, die etwas rechtfertigen.'},
+  {w:'naheliegend', d:'Sehr wahrscheinlich oder leicht zu erkennen.'},
+  {w:'die Vorgehensweise', d:'Art und Weise, wie man systematisch etwas tut.'},
+  {w:'sich erweisen', d:'Sich in der Praxis zeigen; als etwas herausstellen.'},
+  {w:'die Vereinbarkeit', d:'Möglichkeit, zwei Dinge ohne Konflikt zusammenzubringen.'},
+  {w:'gewissermaßen', d:'In einer bestimmten Hinsicht; sozusagen.'},
+  {w:'anspruchsvoll', d:'Hohe Anforderungen stellend; nicht leicht zu erfüllen.'},
+  {w:'unabdingbar', d:'Unbedingt notwendig; unverzichtbar.'},
+  {w:'die Betrachtung', d:'Analytisches Anschauen und Nachdenken über etwas.'},
+  {w:'prägnant', d:'Kurz und treffend formuliert, mit hoher Aussagekraft.'},
+  {w:'die Einhaltung', d:'Befolgung von Regeln, Fristen oder Absprachen.'},
+  {w:'der Befund', d:'Ergebnis einer Untersuchung oder Analyse.'},
+  {w:'die Leitlinie', d:'Verbindliche oder empfehlende Richtlinie für das Handeln.'},
+  {w:'die Umsetzung', d:'Verwirklichung eines Plans in konkretes Handeln.'},
+  {w:'hinreichend', d:'Genügend, ausreichend vorhanden oder begründet.'},
+  {w:'die Vorgehensweise', d:'Systematisches, planvolles Handeln in Einzelschritten.'},
+  {w:'vorsehen', d:'Geplant haben; etwas für einen Zweck bestimmen.'},
+  {w:'die Abstimmung', d:'Koordinierung und gegenseitige Anpassung von Maßnahmen.'},
+  {w:'die Einschränkung', d:'Begrenzung oder Reduzierung einer Möglichkeit.'},
+  {w:'die Befürwortung', d:'Ausdrückliche Unterstützung einer Maßnahme oder Idee.'},
+  {w:'die Einordnung', d:'Zuordnung zu einer Kategorie oder einem Kontext.'},
+  {w:'der Bezug', d:'Zusammenhang oder Beziehung zu einem Thema.'},
+  {w:'die Folgerung', d:'Logische Schlussfolgerung aus gegebenen Prämissen.'},
+  {w:'akribisch', d:'Außerordentlich genau und sorgfältig.'},
+  {w:'die Kennzahl', d:'Quantitative Größe zur Bewertung komplexer Sachverhalte.'},
+  {w:'die Bandbreite', d:'Spannweite; Vielfalt der möglichen Ausprägungen.'},
+  {w:'die Gewichtung', d:'Zuweisung relativer Bedeutung zu einzelnen Aspekten.'},
+  {w:'stringent', d:'Logisch zwingend und widerspruchsfrei aufgebaut.'},
+  {w:'die Tragweite', d:'Reichweite und Bedeutung der Konsequenzen.'},
+  {w:'abwägen', d:'Vor- und Nachteile sorgfältig gegeneinander vergleichen.'},
+  {w:'herleiten', d:'Aus Grundannahmen logisch ableiten.'}
+];
+
+// ===== Állapot =====
+const KEY = 'c1_de_cards_known_v1';
+let known = new Set(JSON.parse(localStorage.getItem(KEY) || '[]'));
+let deck = shuffle([...CARDS]);
+let idx = 0; // aktuális index a deck-ben, de csak az ismeretlenekre lépünk
+let flipped = false;
+
+// ===== Segédfüggvények =====
+function $(q){return document.querySelector(q)}
+function shuffle(arr){
+  for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]] }
+  return arr;
+}
+function saveKnown(){ localStorage.setItem(KEY, JSON.stringify([...known])); }
+function currentUnknownIndex(start){
+  // indul a start indexről és megkeresi a következő ismeretlen kártyát
+  for(let i=0;i<deck.length;i++){
+    const k = (start + i) % deck.length;
+    if(!known.has(deck[k].w)) return k;
+  }
+  return -1; // nincs több ismeretlen
+}
+
+function updateStats(){
+  const total = deck.length;
+  const knownCount = known.size;
+  const left = Math.max(0, total - knownCount);
+  $('#leftCount').textContent = `Hátralévő: ${left}`;
+  $('#knownCount').textContent = `Tudom: ${knownCount}`;
+  $('#totalCount').textContent = `Összes: ${total}`;
+  const pct = total? (knownCount/total*100) : 0;
+  $('#bar').style.width = pct + '%';
+}
+
+function renderCard(){
+  updateStats();
+  const next = currentUnknownIndex(idx);
+  const cardEl = $('#card');
+  if(next === -1){
+    // kész
+    cardEl.classList.remove('flip');
+    $('#front').textContent = '🎉 Kész! Minden kártyát tudsz.';
+    $('#back').textContent = 'Használd a „Haladás törlése” gombot az újrakezdéshez.';
+    return;
+  }
+  idx = next;
+  flipped = false; cardEl.classList.remove('flip');
+  $('#front').textContent = deck[idx].w;
+  $('#back').textContent = deck[idx].d;
+}
+
+function flip(){ flipped = !flipped; $('#card').classList.toggle('flip', flipped); }
+
+function markKnow(){
+  const w = deck[idx].w; known.add(w); saveKnown();
+  // lépjünk a következő ismeretlenre
+  idx = (idx + 1) % deck.length; flipped=false; $('#card').classList.remove('flip');
+  renderCard();
+}
+function markDontKnow(){
+  // a nem ismert kártyát tegyük hátra valahová: keverten vissza
+  const cur = deck[idx];
+  deck.splice(idx,1); // kivesszük
+  // beszúrjuk egy véletlen indexre a következő 5–10 hely valamelyikére, hogy később térjen vissza
+  const offset = Math.floor(Math.random()*6)+5; // 5..10
+  const newPos = Math.min(deck.length, idx + offset);
+  deck.splice(newPos, 0, cur);
+  // marad az idx ugyanaz (új elem van a helyén), render következő ismeretlen
+  renderCard();
+}
+
+function reset(){
+  known = new Set(); saveKnown(); deck = shuffle([...CARDS]); idx=0; flipped=false; $('#card').classList.remove('flip'); renderCard();
+}
+
+// ===== Eseménykezelők =====
+$('#card').addEventListener('click', flip);
+$('#knowBtn').addEventListener('click', markKnow);
+$('#dontKnowBtn').addEventListener('click', () => { if(!flipped) flip(); else markDontKnow(); });
+$('#shuffleBtn').addEventListener('click', () => { deck = shuffle(deck); renderCard(); });
+$('#resetBtn').addEventListener('click', reset);
+
+// Billentyűk: Space flip, J = tudom, F = nem tudom
+window.addEventListener('keydown', (e) => {
+  if(['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+  if(e.code === 'Space'){ e.preventDefault(); flip(); }
+  if(e.key.toLowerCase() === 'j'){ markKnow(); }
+  if(e.key.toLowerCase() === 'f'){ if(!flipped) flip(); else markDontKnow(); }
+});
+
+// Init
+renderCard();
+</script>
+</body>
+</html>
